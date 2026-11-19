@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SHAP selection of OPF control variables – IEEE 118-Bus System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#eef0f2;--card:#fff;--ink:#14202b;--mut:#5d6b78;--line:#d5dae0;--bad:#b3382c}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e6ebef;--mut:#93a1ad;--line:#2b3946;--bad:#ef7d70}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{padding:22px 28px 0;max-width:1200px;margin:auto}h1{font-size:24px;margin:0 0 4px;font-weight:600}.sub{color:var(--mut);margin:0 0 16px;max-width:86ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:6px 14px;border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:focus-visible,select:focus-visible{outline:2px solid #0f7b8a;outline-offset:2px}
+.tabs{border-bottom:1px solid var(--line);display:flex;gap:4px;flex-wrap:wrap}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px}
+.tabs button[aria-pressed=true]{border-bottom-color:#0f7b8a;background:none;color:var(--ink);font-weight:600}
+main{max-width:1200px;margin:auto;padding:18px 28px 40px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}h2{font-size:16px;margin:0 0 4px}.note{color:var(--mut);font-size:13px;margin:0 0 10px}
+.finding{font-size:19px;line-height:1.4;max-width:82ch;margin:4px 0 18px}.cv{position:relative;height:340px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.sc{overflow-x:auto}.bad{color:var(--bad);font-weight:600}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.dlw{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:8px}.dm{display:none;gap:6px}.dlw.open .dm{display:inline-flex}
+.sm{padding:3px 9px;font-size:12px;line-height:1.2;display:inline-flex;align-items:center}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;font-size:13px;color:var(--mut)}
+</style></head><body>
+<header><h1>Which control variables matter most for the OPF? A SHAP view</h1><p class="sub" id="sub"></p>
+<div class="bar"><span>Load level</span><span id="sc"></span></div>
+<div class="bar" id="exrow"><span>Experiment</span><span id="ex"></span></div><p class="note" id="exn" style="max-width:92ch"></p>
+<div class="tabs" id="tabs"></div></header>
+<main id="main"></main>
+<script>
+const DATA=/*DATA_START*/null/*DATA_END*/;
+const D=DATA;let si=0,tab='ov',tg='comb',ex=1,ch=[];
+let topN=24,ctype='all',traceK='auto',voltLab=null,costSort='default',costFeas=false,runFeas=false;
+const $=s=>document.querySelector(s),f=(x,n=1)=>x==null?'–':Number(x).toLocaleString(undefined,{minimumFractionDigits:n,maximumFractionDigits:n});
+const COL={shap:'#0f7b8a',sens:'#7a5ea8',sensc:'#c0568b',random:'#c9791b',all:'#6b7a88'};
+const TABS=[['ov','Overview'],['sh','SHAP importance'],['ru','OPF runs'],['cm','SHAP vs sensitivity'],['me','Method']];
+const TGN={comb:'Combined (security + cost)',viol:'Violation index',cost:'Generation cost'};
+const CTYPES=[['all','All types'],['P','Pg (Active power)'],['V','Vg (Bus voltage)'],['T','T (Transformer tap)'],['Q','Qsh (Shunt)']];
+const ctrlKind=nm=>nm.startsWith('Pg')?'P':nm.startsWith('Vg')?'V':nm.startsWith('T')?'T':'Q';
+const exInfo=(s,k)=>k==1
+ ?['1 · Free selection (all controls)',`Every method picks its top-k from all ${s.names.length} controls, including the ${s.n_pg} generator active powers. Tests whether the ranking finds both voltage/security and cost drivers.`]
+ :['2 · Voltage controls only (+Pg)',`All ${s.n_pg} generator active powers are free for every method; methods compete only on which k voltage/reactive controls (bus voltages, taps, shunts) to add. Isolates reactive security effectiveness.`];
+const vis=s=>s.runs.filter(r=>r.exp==0||r.exp==ex);
+const ARROW='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>';
+const tagS=e=>Math.round(D.scenarios[si].load_mw)+'MW'+(e?'_exp'+ex:'');
+if(window.Chart){Chart.defaults.devicePixelRatio=Math.max(window.devicePixelRatio||1,3);}
+function dlBtn(kind,id,base,e){const stem=(kind=='fig'?'fig_':'table_')+base+'_'+tagS(e);
+ const o=kind=='fig'?`<button class="sm" onclick="dlFig('${id}','${stem}','png')">PNG</button><button class="sm" onclick="dlFig('${id}','${stem}','pdf')">PDF</button>`:`<button class="sm" onclick="dlTab('${id}','${stem}')">TXT</button>`;
+ return `<div class="dlw"><span class="dm">${o}</span><button class="sm" title="Download" aria-label="Download" onclick="this.parentNode.classList.toggle('open')">${ARROW}</button></div>`}
+const save=(u,n)=>{const a=document.createElement('a');a.href=u;a.download=n;a.click()};
+function dlFig(id,stem,type){const c=document.getElementById(id),t=document.createElement('canvas');t.width=c.width;t.height=c.height;const x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0);const u=t.toDataURL('image/png');
+ if(type=='png')save(u,stem+'.png');else{const J=window.jspdf;if(!J){alert('PDF export needs the jsPDF script (internet connection).');return}
+  const w=t.width,h=t.height,p=new J.jsPDF({orientation:w>h?'l':'p',unit:'px',format:[w,h]});p.addImage(u,'PNG',0,0,w,h);p.save(stem+'.pdf')}
+ document.querySelectorAll('.dlw.open').forEach(e=>e.classList.remove('open'))}
+function dlTab(id,stem){const t=document.getElementById(id),r=[...t.rows].map(r=>[...r.cells].map(c=>c.textContent.trim()).join('\t')).join('\n');
+ save(URL.createObjectURL(new Blob([(t.dataset.cap||'')+'\n\n'+r+'\n'],{type:'text/plain'})),stem+'.txt');document.querySelectorAll('.dlw.open').forEach(e=>e.classList.remove('open'))}
+const card=(t,n,id,h,base,e,ctrl='')=>`<div class="card"><h2>${t}</h2><p class="note">${n}</p>${ctrl}<div class="cv" style="height:${h}px"><canvas id="${id}"></canvas></div>${dlBtn('fig',id,base,e)}</div>`;
+const tcard=(t,n,id,inner,base,e,ctrl='')=>`<div class="card sc"><h2>${t}</h2><p class="note">${n}</p>${ctrl}<table id="${id}" data-cap="${t} - ${D.scenarios[si].load_mw} MW${e?' - experiment '+ex:''}">${inner}</table>${dlBtn('tab',id,base,e)}</div>`;
+function chart(id,cfg){cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});ch.push(new Chart(document.getElementById(id),cfg))}
+function finding(s){const R=vis(s),all=R.find(r=>r.kind=='all'),ok=R.filter(r=>r.kind=='shap'&&r.vio==0).sort((a,b)=>a.k-b.k)[0];
+ if(!ok)return `At ${f(s.load_mw,1)} MW none of the SHAP top-k sets cleared every violation in this experiment${all.vio?'':' (the full set did)'}.`;
+ const g=kd=>R.find(r=>r.kind==kd&&r.k==ok.k),e=r=>`${r.vio} violation(s) at ${f(r.cost,1)} $/h`;
+ return `Starting with ${s.start.vio} violations, the top ${ok.k} SHAP-ranked ${ex==2?`voltage/reactive controls (plus the ${s.n_pg} generator powers)`:'controls'} cleared all of them at ${f(ok.cost,1)} $/h, ${((ok.cost/all.cost-1)*100).toFixed(2)}% vs all ${all.dims} controls. Same k: sensitivity left ${e(g('sens'))}, sensitivity+cost ${e(g('sensc'))}, random ${e(g('random'))}.`}
+function costChart(s,id,runsList){const R=runsList||vis(s);chart(id,{type:'bar',data:{labels:R.map(r=>r.label),datasets:[{data:R.map(r=>r.cost),backgroundColor:R.map(r=>r.vio?'#b3382c':COL[r.kind])}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{const r=R[ctx.dataIndex];return [`Cost: ${f(r.cost,2)} $/h`,`Violations: ${r.vio}`,`Dims: ${r.dims} · PF evals: ${r.evals}`]}}}},scales:{y:{title:{display:true,text:'$/h'}},x:{ticks:{maxRotation:60,font:{size:10}}}}}})}
+function mix(t){const a=[43,108,176],b=[217,72,15];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`}
+function topBars(poolLen){
+ const steps=[12,24,36,48,72,96].filter(n=>n<poolLen);
+ const btns=steps.map(n=>`<button class="sm" aria-pressed="${topN===n}" onclick="topN=${n};render()">Top ${n}</button>`).join(' ');
+ const allBtn=`<button class="sm" aria-pressed="${topN==='all'||topN>=poolLen}" onclick="topN='all';render()">All (${poolLen})</button>`;
+ return `${btns} ${allBtn}`;
+}
+function typeBar(s){
+ const cnt={all:s.names.length,P:s.n_pg,V:s.n_vg,T:s.n_t,Q:s.n_q};
+ return CTYPES.filter(c=>c[0]=='all'||cnt[c[0]]>0).map(c=>`<button class="sm" aria-pressed="${ctype==c[0]}" onclick="ctype='${c[0]}';render()">${c[1]} (${cnt[c[0]]})</button>`).join(' ');
+}
+function filterIdx(s){return s.names.map((n,i)=>i).filter(i=>ctype=='all'||ctrlKind(s.names[i])==ctype)}
+function render(){ch.forEach(c=>c.destroy());ch=[];const s=D.scenarios[si],m=$('#main'),R=vis(s);
+ $('#sc').innerHTML=D.scenarios.map((x,i)=>`<button aria-pressed="${i==si}" onclick="si=${i};voltLab=null;render()">${f(x.load_mw,1)} MW (×${x.scale})</button>`).join(' ');
+ $('#ex').innerHTML=[1,2].map(k=>`<button aria-pressed="${k==ex}" onclick="ex=${k};voltLab=null;traceK='auto';render()">${exInfo(s,k)[0]}</button>`).join(' ');
+ const showEx=['ov','ru','cm'].includes(tab);$('#exrow').style.display=showEx?'flex':'none';$('#exn').textContent=showEx?exInfo(s,ex)[1]:'';
+ $('#tabs').innerHTML=TABS.map(t=>`<button aria-pressed="${t[0]==tab}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('');
+
+ if(tab=='ov'){
+  const vmin=s.volt.vmin||.94,vmax=s.volt.vmax||1.06;
+  const vRuns=s.volt.runs||{};
+  const vOpts=R.filter(r=>vRuns[r.label]);
+  const curLab=(voltLab&&vRuns[voltLab])?voltLab:(vRuns[s.volt.label]?s.volt.label:(vOpts[0]?.label||s.volt.label));
+  const vData=vRuns[curLab]||s.volt.best;
+  const vSel=vOpts.length?`<div class="ctl"><span>Compare run:</span><select class="sm" onchange="voltLab=this.value;render()">${vOpts.map(r=>`<option value="${r.label}" ${r.label==curLab?'selected':''}>${r.label} (${r.vio} viol · ${f(r.cost,0)} $/h)</option>`).join('')}</select></div>`:'';
+  let Rcost=R.slice();
+  if(costFeas)Rcost=Rcost.filter(r=>r.vio==0);
+  if(costSort=='cost')Rcost.sort((a,b)=>a.cost-b.cost);
+  const cCtl=`<div class="ctl"><button class="sm" aria-pressed="${!costFeas}" onclick="costFeas=false;render()">All sets</button><button class="sm" aria-pressed="${costFeas}" onclick="costFeas=true;render()">Feasible only</button><button class="sm" aria-pressed="${costSort=='default'}" onclick="costSort='default';render()">Budget order</button><button class="sm" aria-pressed="${costSort=='cost'}" onclick="costSort='cost';render()">Sort by cost</button></div>`;
+  m.innerHTML=`<p class="finding">${finding(s)}</p><div class="grid">${card(s.volt.is_load_only?'Load-bus voltage profile':'System bus voltage profile',`Start point vs ${curLab}. Dashed: ${vmin} / ${vmax} pu limits.`,'c1',340,'voltage_profile',0,vSel)}${card('Cost by control set','Generation cost, $/h. Red = violations remain.','c2',340,'cost_by_set',1,cCtl)}</div>`;
+  const b=s.volt.buses,l=v=>b.map(_=>v);
+  chart('c1',{type:'line',data:{labels:b,datasets:[{label:'Start',data:s.volt.start,borderColor:'#b3382c',pointRadius:2},{label:curLab,data:vData,borderColor:COL.shap,pointRadius:2},{label:String(vmin),data:l(vmin),borderColor:'#888',borderDash:[5,4],pointRadius:0},{label:String(vmax),data:l(vmax),borderColor:'#888',borderDash:[5,4],pointRadius:0}]},options:{interaction:{mode:'index',intersect:false},scales:{x:{title:{display:true,text:'Bus'},ticks:{autoSkip:true,maxTicksLimit:18}},y:{title:{display:true,text:'|V| (pu)'}}}}});
+  costChart(s,'c2',Rcost);
+ }
+
+ if(tab=='sh'){
+  const t=tg=='comb'?'viol':tg;
+  const pool=filterIdx(s).sort((a,b)=>s.imp[tg][b]-s.imp[tg][a]);
+  const nShow=(topN==='all'||topN>=pool.length)?pool.length:topN;
+  const o=pool.slice(0,nShow);
+  const cumShare=o.reduce((acc,i)=>acc+s.imp[tg][i],0);
+  const beesPool=s.names.map((n,i)=>i).filter(i=>(ctype=='all'||ctrlKind(s.names[i])==ctype)&&s.bees[s.names[i]]).sort((a,b)=>s.imp.comb[b]-s.imp.comb[a]);
+  const nBees=(topN==='all'||topN>=beesPool.length)?beesPool.length:topN;
+  const bk=beesPool.slice(0,nBees).map(i=>s.names[i]);
+  m.innerHTML=`<div class="bar"><span>Importance target</span>${Object.keys(TGN).map(k=>`<button aria-pressed="${k==tg}" onclick="tg='${k}';render()">${TGN[k]}</button>`).join('')}</div>
+  <div class="bar"><span>Top controls shown</span>${topBars(pool.length)}</div>
+  <div class="bar"><span>Control type</span>${typeBar(s)}</div>
+  <div class="grid">
+  ${card(`Mean |SHAP| share by control (top ${o.length})`,`${TGN[tg]} across top ${o.length} of ${pool.length} matching controls (${cumShare.toFixed(1)}% of total |SHAP|). Surrogate hold-out R²: violation ${s.r2.viol}, cost ${s.r2.cost}.`,'c1',Math.max(280,60+o.length*22),'shap_importance_'+tg+'_top'+o.length,0)}
+  ${card('SHAP summary – '+(t=='viol'?'violation index':'cost'),`Top ${bk.length} controls by combined importance. Hover dots for details. Right = pushes outcome up; blue = low value, red = high.`,'c2',Math.max(280,60+bk.length*26),'shap_summary_'+t+'_top'+bk.length,0)}</div>`;
+  chart('c1',{type:'bar',data:{labels:o.map(i=>s.names[i]),datasets:[{data:o.map(i=>s.imp[tg][i]),backgroundColor:o.map((i,r)=>r<8?COL.shap:'#9aa7b3')}]},options:{indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.parsed.x}% of total |SHAP|`}}},scales:{x:{title:{display:true,text:'% of total |SHAP|'}}}}});
+  const pts=[],cols=[];bk.forEach((n,r)=>s.bees[n].forEach((p,pi)=>{const jit=(((pi*37+r*13)%100)/100-.5)*.52;pts.push({x:t=='viol'?p[1]:p[2],y:bk.length-1-r+jit,ctrl:n,nv:p[0],sv:t=='viol'?p[1]:p[2]});cols.push(mix(p[0]))}));
+  chart('c2',{type:'scatter',data:{datasets:[{data:pts,pointBackgroundColor:cols,pointBorderColor:cols,pointRadius:2.6,pointHoverRadius:5}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{const d=ctx.raw;return `${d.ctrl} | setting=${d.nv.toFixed(2)} | SHAP=${d.sv.toFixed(3)}`}}}},scales:{y:{min:-.6,max:bk.length-.4,ticks:{stepSize:1,autoSkip:false,callback:v=>bk[bk.length-1-v]||''},grid:{display:false}},x:{title:{display:true,text:t=='viol'?'SHAP value (log violation index)':'SHAP value (cost, $/h)'}}}}});
+ }
+
+ if(tab=='ru'){
+  const ks=[...new Set(R.filter(r=>r.kind=='shap').map(r=>r.k))].sort((a,b)=>a-b);
+  const okSh=R.filter(r=>r.kind=='shap'&&r.vio==0).sort((a,b)=>a.k-b.k);
+  const defK=okSh.length?okSh[0].k:ks[Math.floor(ks.length/2)];
+  const curK=(traceK==='auto'||(traceK!=='all'&&!ks.includes(traceK)))?defK:traceK;
+  const trCtl=`<div class="ctl"><span>Budget k:</span>${ks.map(k=>`<button class="sm" aria-pressed="${curK===k}" onclick="traceK=${k};render()">k=${k}</button>`).join(' ')}<button class="sm" aria-pressed="${curK==='all'}" onclick="traceK='all';render()">All k</button></div>`;
+  const trSets=R.filter(r=>r.kind=='all'||curK==='all'||r.k==curK);
+  const Rtab=runFeas?R.filter(r=>r.vio==0):R;
+  const tabCtl=`<div class="ctl"><button class="sm" aria-pressed="${!runFeas}" onclick="runFeas=false;render()">All runs (${R.length})</button><button class="sm" aria-pressed="${runFeas}" onclick="runFeas=true;render()">Feasible only (${R.filter(r=>r.vio==0).length})</button></div>`;
+  const rows=`<tr><th>Set</th><th>Dims</th><th>Cost $/h</th><th>Violations</th><th>Power flows</th><th>Time s</th><th>Controls optimised</th></tr>${Rtab.map(r=>`<tr><td><span class="sw" style="background:${COL[r.kind]}"></span>${r.label}</td><td>${r.dims}</td><td>${f(r.cost,2)}</td><td class="${r.vio?'bad':''}">${r.vio}</td><td>${r.evals}</td><td>${r.sec}</td><td style="text-align:left;white-space:normal">${r.dims==s.names.length?`all (${r.dims})`:r.vars.join(', ')}</td></tr>`).join('')}`;
+  m.innerHTML=`<div class="grid">${card('Violation index per solver iteration',`SLSQP, log scale (0 shown as 1e-6). ${curK==='all'?'All budgets':'Sets with k = '+curK} vs all ${s.names.length} controls.`,'c1',340,'violation_trace_k'+curK,1,trCtl)}${card('Cost by control set','Generation cost, $/h.','c2',340,'cost_by_set',1)}</div>
+  <div style="margin-top:16px">${tcard('OPF runs',s.ref?`Reference: pandapower interior-point OPF = ${f(s.ref,2)} $/h.`:'','t1',rows,'opf_runs',1,tabCtl)}</div>`;
+  chart('c1',{type:'line',data:{labels:Array.from({length:Math.max(...trSets.map(r=>r.trace.length))},(_,i)=>i),datasets:trSets.map(r=>({label:r.label,data:r.trace.map(v=>Math.max(v,1e-6)),borderColor:COL[r.kind],borderDash:r.kind=='random'?[4,3]:[],pointRadius:0,borderWidth:r.kind=='all'?2.5:1.5}))},options:{interaction:{mode:'index',intersect:false},scales:{y:{type:'logarithmic'},x:{title:{display:true,text:'Iteration'}}},plugins:{legend:{labels:{boxWidth:10,font:{size:10}}}}}});
+  costChart(s,'c2');
+ }
+
+ if(tab=='cm'){
+  const pool=filterIdx(s).sort((a,b)=>s.imp.comb[b]-s.imp.comb[a]);
+  const nShow=(topN==='all'||topN>=pool.length)?pool.length:topN;
+  const o=pool.slice(0,nShow);
+  const sensPool=filterIdx(s).sort((a,b)=>s.sens[b]-s.sens[a]).slice(0,nShow);
+  const ovN=o.filter(i=>sensPool.includes(i)).length;
+  const ks=[...new Set(R.filter(r=>r.kind=='shap').map(r=>r.k))].sort((a,b)=>a-b),g=(kd,k)=>R.find(r=>r.kind==kd&&r.k==k);
+  const rows=`<tr><th>k${ex==2?` (+${s.n_pg} Pg)`:''}</th><th>SHAP</th><th>Sensitivity</th><th>Sens+cost</th><th>Random</th></tr>${ks.map(k=>`<tr><td>${k}</td>${['shap','sens','sensc','random'].map(kd=>{const r=g(kd,k);return `<td class="${r.vio?'bad':''}">${f(r.cost,1)} · ${r.vio} viol</td>`}).join('')}</tr>`).join('')}`;
+  m.innerHTML=`<div class="bar"><span>Top controls shown</span>${topBars(pool.length)}</div>
+  <div class="bar"><span>Control type</span>${typeBar(s)}</div>
+  <div class="grid">${card(`Importance of the top ${o.length} SHAP controls`,`Share of total importance per method. Global Spearman ρ (all ${s.names.length}): <b>${s.spearman}</b>; top-${o.length} overlap: <b>${ovN} of ${o.length}</b>. Sens+cost = voltage sensitivity plus |Δcost/Δu|, equally weighted.`,'c1',Math.max(320,60+o.length*24),'rank_comparison_top'+o.length,0)}
+  ${tcard('Same budget, different selection','Cost $/h and remaining violations when only k controls are optimised. Red = violations remain.','t1',rows,'selection_comparison',1)}</div>`;
+  chart('c1',{type:'bar',data:{labels:o.map(i=>s.names[i]),datasets:[['SHAP (combined)',s.imp.comb,COL.shap],['Sensitivity (voltage)',s.sens,COL.sens],['Sens+cost',s.sensc,COL.sensc]].map(a=>({label:a[0],data:o.map(i=>a[1][i]),backgroundColor:a[2]}))},options:{indexAxis:'y',scales:{x:{title:{display:true,text:'% share'}}}}});
+ }
+
+ if(tab=='me'){
+  const s0=D.scenarios[0];
+  const ks1=(D.meta.ks||[12,24,36,48]).join(', '),ks2=(D.meta.ks2||[6,12,18,24]).join(', ');
+  m.innerHTML=`<div class="card" style="max-width:82ch"><h2>How the selection works</h2><p>Case: ${D.meta.case} (${D.meta.n_buses} buses, ${D.meta.n_lines} lines${D.meta.n_trafos!=null?', '+D.meta.n_trafos+' transformers':''}), ${D.meta.n_controls} total controls (unrestricted): ${s0.n_pg} generator active powers, ${s0.n_vg} generator-bus voltage setpoints, ${s0.n_t} transformer taps, and ${s0.n_q} shunt VAR compensators. Generated by <code>opf_study.py</code>, which also exports 300 DPI non-bold PDF figures, TXT tables, and a LaTeX <code>paper_draft.tex</code> into <code>Output/</code>.</p>
+  <p><b>1. Sampling.</b> ${D.meta.samples} Sobol points spread over the full range of all ${D.meta.n_controls} controls across ${D.scenarios.length} load scenarios; each is evaluated with an AC power flow (violation index and generation cost).</p>
+  <p><b>2. Surrogate + SHAP.</b> A gradient-boosting model learns each outcome from the controls; TreeSHAP splits every prediction into per-control contributions (Shapley values). Mean |SHAP| is the control's importance; the combined score averages the violation and cost shares. While the paper PDFs display compact top-${D.meta.top_rank||16} / top-${D.meta.top_bees||12} subsets for page clarity, this dashboard lets you dynamically inspect top 12, 24, 36, 48, 72, or all ${D.meta.n_controls} controls and filter by device type.</p>
+  <p><b>3. Competing rankings.</b> Sensitivity: finite-difference |ΔV| of the violated (or weakest) buses per control, at the start point. Sens+cost: the sensitivity share plus the share of |Δcost/Δu|, equally weighted. Random: a random draw of the same size.</p>
+  <p><b>4. OPF with a reduced set.</b> Minimise cost subject to bus voltage bounds, thermal ratings (where specified), generator Q and slack P limits, using SLSQP with only the selected controls free. <b>Experiment 1</b> selects k ∈ {${ks1}} from all ${D.meta.n_controls} controls. <b>Experiment 2</b> keeps all ${s0.n_pg} generator powers free for every method and compares k ∈ {${ks2}} voltage/reactive controls on the same footing.</p>
+  <p class="note">SHAP explains the surrogate, not the OPF itself, so check R² (SHAP tab). SLSQP is capped at ${D.meta.maxit} iterations, and each random set is a single draw. Taps are treated as continuous.</p></div>`;
+ }
+}
+if(!D){$('#main').innerHTML='<div class="card"><h2>No data yet</h2><p>Run <code>python opf_study.py</code>; it updates <code>dashboard.html</code> with results embedded and populates <code>Output/</code>.</p></div>'}
+else{$('#sub').textContent=`${D.meta.case}. SHAP values on a power-flow surrogate rank all ${D.meta.n_controls} controls; the OPF is then solved with only the top-ranked ones.`;render()}
+</script></body></html>
