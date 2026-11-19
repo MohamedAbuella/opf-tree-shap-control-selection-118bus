@@ -20,7 +20,7 @@ A load-level switch and an experiment switch sit above the interactive tabs.
 - **Overview:** an automated findings summary, voltage profiles before and after optimization, and generation costs by control set.
 - **SHAP Importance:** mean |SHAP| share per control (combined, violation or cost target) and feature attribution summary plots.
 - **OPF Runs:** constraint violation index per solver iteration, detailed results tables, and pandapower reference costs.
-- **SHAP vs Baselines:** side-by-side rankings and cost/violation performance comparisons at equal subset sizes ($k$).
+- **SHAP vs Baselines:** side-by-side rankings and cost/violation performance comparisons at equal subset sizes (k).
 - **Method:** a concise overview of the surrogate and explainable attribution pipeline.
 
 Every chart can be downloaded as a PNG or PDF and every table exported as a text file using the control button at its bottom-right corner.
@@ -46,7 +46,7 @@ This script executes the simulation pipeline and outputs `results.json` and `das
 - **Control Variables (134 total):** Includes active power generation settings (`Pg`), generator voltage setpoints (`Vg`), transformer tap ratios (`T`), and shunt reactive compensation (`Qsh`).
 - **Surrogate & SHAP Ranking:** Samples across controls are evaluated via power flow to model voltage violations and generation costs, with SHAP ranking controls by their attribution importance.
 - **OPF Solver:** SLSQP (up to 40 iterations) optimizes cost and constraint feasibility using only the selected subset of controls while holding others fixed.
-- **Compared Selections:** SHAP top-$k$ (e.g., $k = 12, 24, 36, 48$), sensitivity-based rankings, random selections, and the full control set across load scenarios.
+- **Compared Selections:** SHAP top-k (e.g., k = 12, 24, 36, 48), sensitivity-based rankings, random selections, and the full control set across load scenarios.
 
 ### Experiments
 
