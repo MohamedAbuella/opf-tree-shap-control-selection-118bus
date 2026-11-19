@@ -46,9 +46,12 @@ from sklearn.model_selection import train_test_split
 warnings.filterwarnings("ignore")
 
 SCALES = [1.0, 1.2]               # two demand levels for MATPOWER case118
-NS, MAXIT = 1024, 40              # Sobol samples (power of 2) / SLSQP max iterations
+# NS, MAXIT = 1024, 40              # Sobol samples (power of 2) / SLSQP max iterations
+NS, MAXIT = 2048, 40              # Sobol samples (power of 2) / SLSQP max iterations
+
 KS = [12, 24, 36, 48]             # Experiment 1: top-k across all controls
-KS2 = [6, 12, 18, 24]             # Experiment 2: top-k voltage/reactive controls (+ all Pg)
+# KS2 = [6, 12, 18, 24]             # Experiment 2: top-k voltage/reactive controls (+ all Pg)
+KS2 = [6, 12, 18, 24, 36, 48]     # Experiment 2: top-k voltage/reactive controls (+ all Pg)
 
 # Paper PDF figure display counts (kept compact <= 16 for clear journal page fit)
 PAPER_TOP_RANK = 16               # Controls shown in paper importance bar charts
