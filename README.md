@@ -1,6 +1,6 @@
 # OPF Control-Variable Selection (SHAP) — IEEE 118-Bus System
 
-[![Live Dashboard Preview](https://img.shields.io/badge/📊_Explore_Interactive_Dashboard-Click_Here-blue?style=for-the-badge)](https://MohamedAbuella.github.io/opf-shap-control-selection-118bus/)
+[![Live Dashboard Preview](https://img.shields.io/badge/📊_Explore_Interactive_Dashboard-Click_Here-blue?style=for-the-badge)](https://MohamedAbuella.github.io/opf-tree-shap-control-selection-118bus/)
 
 An Optimal Power Flow (OPF) problem involves numerous control variables (generator active powers and voltages, transformer taps, shunt VAR compensators), making optimization over the complete set computationally heavy. This repository adapts control-variable selection techniques to the **IEEE 118-bus transmission network** using surrogate models paired with **SHAP** feature attribution. A surrogate model learns how control settings drive voltage violations and generation costs across sampled operating conditions, and Shapley values attribute outcomes to individual controls. The top-ranked controls are then fed into an OPF solver (SLSQP) and benchmarked against sensitivity-based, random, and full control selections under multiple loading conditions.
 
