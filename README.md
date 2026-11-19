@@ -37,4 +37,52 @@ cd opf-shap-control-selection-118bus
 pip install pandapower numpy scipy scikit-learn shap
 python opf_study.py
 ```
-This script executes the simulation pipeline and outputs results.json and dashboard.html. Rename dashboard.html to index.html to update the GitHub Pages deployment. Fixed random seeds ensure reproducibility, though minor numerical variations may occur across different library versions.MethodologyNetwork: IEEE 118-bus system (118 buses, 173 lines, 13 transformers, 54 generators) modeled via pandapower.networks.case118().Control Variables (134 total): Includes active power generation settings (Pg), generator voltage setpoints (Vg), transformer tap ratios (T), and shunt reactive compensation (Qsh).Surrogate & SHAP Ranking: Samples across controls are evaluated via power flow to model voltage violations and generation costs, with SHAP ranking controls by their attribution importance.OPF Solver: SLSQP (up to 40 iterations) optimizes cost and constraint feasibility using only the selected subset of controls while holding others fixed.Compared Selections: SHAP top-$k$ (e.g., $k = 12, 24, 36, 48$), sensitivity-based rankings, random selections, and the full control set across load scenarios.ExperimentsTop-k Control Selection: Evaluates subset performance against full-space optimization across varying subset sizes.Augmented Control Groups: Assesses performance across control combinations and loading levels.Comparative Benchmarking: Evaluates SHAP-selected subsets against baseline rankings under identical solver iteration limits.Notes and limitationsSHAP explains the surrogate model rather than the exact non-linear AC OPF directly; surrogate fit metrics ($R^2$) are reported in the dashboard.SLSQP solver iterations are capped (max 40 iterations), meaning larger or tightly constrained sets may stop before full convergence.Global SHAP importances reflect sampled operating ranges, whereas sensitivity metrics reflect local behavior around a reference point.Relation to Previous WorkThis implementation extends sensitivity-based control-variable selection for OPF to larger-scale transmission networks (IEEE 118-bus) using SHAP-based feature attribution and interactive result visualization.CitationIf you use or build upon the SHAP control-selection framework, simulation code, or benchmark results presented in this repository, please cite:M. Abuella, "SHAP-Based Control-Variable Selection for Optimal Power Flow on the IEEE 118-Bus System," GitHub Repository, https://github.com/MohamedAbuella/opf-shap-control-selection-118bus, 2026.This work builds upon and extends the foundational concept of optimal control-variable selection for power system optimization. If you reference the original core methodology for effective control selection in OPF, please cite the base preprint:M. Abuella and C. J. Hatziadoniu, "Selection of Most Effective Control Variables for Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorithm," arXiv:1601.04150, 2016.LicenseReleased under the MIT License.XAI & Graph Learning for Optimal Power Flow (Research Suite)Explore the companion repositories in this research series:1. Classical Sensitivity + PSO (IEEE 30-Bus)2. Tree-SHAP Control Selection (IEEE 30-Bus)3. Tree-SHAP Control Selection (GB System)4. GNN-SHAP Control Selection (IEEE 118-Bus)
+
+This script executes the simulation pipeline and outputs `results.json` and `dashboard.html`. Rename `dashboard.html` to `index.html` to update the GitHub Pages deployment. Fixed random seeds ensure reproducibility, though minor numerical variations may occur across different library versions.
+
+## Methodology
+
+- **Network:** IEEE 118-bus system (118 buses, 173 lines, 13 transformers, 54 generators) modeled via `pandapower.networks.case118()`.
+- **Control Variables (134 total):** Includes active power generation settings (`Pg`), generator voltage setpoints (`Vg`), transformer tap ratios (`T`), and shunt reactive compensation (`Qsh`).
+- **Surrogate & SHAP Ranking:** Samples across controls are evaluated via power flow to model voltage violations and generation costs, with SHAP ranking controls by their attribution importance.
+- **OPF Solver:** SLSQP (up to 40 iterations) optimizes cost and constraint feasibility using only the selected subset of controls while holding others fixed.
+- **Compared Selections:** SHAP top-$k$ (e.g., $k = 12, 24, 36, 48$), sensitivity-based rankings, random selections, and the full control set across load scenarios.
+
+### Experiments
+
+1. **Top-k Control Selection:** Evaluates subset performance against full-space optimization across varying subset sizes.
+2. **Augmented Control Groups:** Assesses performance across control combinations and loading levels.
+3. **Comparative Benchmarking:** Evaluates SHAP-selected subsets against baseline rankings under identical solver iteration limits.
+
+## Notes and limitations
+
+- SHAP explains the surrogate model rather than the exact non-linear AC OPF directly; surrogate fit metrics ($R^2$) are reported in the dashboard.
+- SLSQP solver iterations are capped (max 40 iterations), meaning larger or tightly constrained sets may stop before full convergence.
+- Global SHAP importances reflect sampled operating ranges, whereas sensitivity metrics reflect local behavior around a reference point.
+
+## Relation to Previous Work
+
+This implementation extends sensitivity-based control-variable selection for OPF to larger-scale transmission networks (IEEE 118-bus) using SHAP-based feature attribution and interactive result visualization.
+
+## Citation
+
+If you use or build upon the **SHAP control-selection framework, simulation code, or benchmark results** presented in this repository, please cite:
+
+> M. Abuella, *"SHAP-Based Control-Variable Selection for Optimal Power Flow on the IEEE 118-Bus System,"* GitHub Repository, [https://github.com/MohamedAbuella/opf-shap-control-selection-118bus](https://github.com/MohamedAbuella/opf-shap-control-selection-118bus), 2026.
+
+This work builds upon and extends the foundational concept of optimal control-variable selection for power system optimization. If you reference the **original core methodology** for effective control selection in OPF, please cite the base preprint:
+
+> M. Abuella and C. J. Hatziadoniu, "Selection of Most Effective Control Variables for Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorithm," arXiv:1601.04150, 2016.
+
+## License
+
+Released under the MIT License.
+
+---
+### XAI & Graph Learning for Optimal Power Flow (Research Suite)
+Explore the companion repositories in this research series:
+- [1. Classical Sensitivity + PSO (IEEE 30-Bus)](https://github.com/MohamedAbuella/opf-control-variable-selection)
+- [2. Tree-SHAP Control Selection (IEEE 30-Bus)](https://github.com/MohamedAbuella/opf-shap-control-selection)
+- [3. Tree-SHAP Control Selection (GB System)](https://github.com/MohamedAbuella/opf-shap-control-selection-gb)
+- [4. GNN-SHAP Control Selection (IEEE 118-Bus)](https://github.com/MohamedAbuella/opf-gnn-shap-control-selection-118bus)
+---
